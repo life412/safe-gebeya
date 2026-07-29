@@ -1,0 +1,21 @@
+# Dependencies & Build Outputs
+node_modules/
+.next/
+out/
+dist/
+*.exe
+*.db
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env*.local
+
+# Uploaded User Files
+backend/uploads/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
