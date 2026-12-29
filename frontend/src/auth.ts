@@ -15,7 +15,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
 
         try {
-          const res = await fetch("http://localhost:8080/api/login", {
+          const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api";
+          const res = await fetch(`${apiBase}/login`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
