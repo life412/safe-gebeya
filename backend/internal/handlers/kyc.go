@@ -79,7 +79,18 @@ func IsSellerKYCVerified(sellerID string) bool {
 	return kyc.Status == models.KYCStatusVerified
 }
 
+func ExecuteKYCVerification(kycID string) error {
+	var kyc models.KYCProfile
+	if err := database.DB.Where("id = ?", kycID).First(&kyc).Error; err != nil {
+		return err
+	}
+
+	kyc.Status = models.KYCStatusVerified
+	return database.DB.Save(&kyc).Error
+}
+
 func VerifyKYC(c *gin.Context) {
+	makerID := c.MustGet("userID").(string)
 	kycID := c.Param("id")
 
 	var kyc models.KYCProfile
@@ -88,13 +99,39 @@ func VerifyKYC(c *gin.Context) {
 		return
 	}
 
-	kyc.Status = models.KYCStatusVerified
-	if err := database.DB.Save(&kyc).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update KYC status"})
+	if kyc.Status == models.KYCStatusVerified {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "KYC is already verified"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "KYC verified successfully"})
+	var existing models.ApprovalRequest
+	if err := database.DB.Where("action_type = ? AND target_id = ? AND status = ?",
+		models.ApprovalActionKYCVerify, kycID, models.ApprovalStatusPending).First(&existing).Error; err == nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "A KYC verification proposal is already pending Checker approval"})
+		return
+	}
+
+	var maker models.User
+	database.DB.Select("phone").Where("id = ?", makerID).First(&maker)
+
+	approval := models.ApprovalRequest{
+		ActionType: models.ApprovalActionKYCVerify,
+		TargetID:   kycID,
+		Notes:      "Verify KYC for " + kyc.BankAccountName + " (" + kyc.BankCode + ")",
+		MakerID:    makerID,
+		MakerPhone: maker.Phone,
+		Status:     models.ApprovalStatusPending,
+	}
+
+	if err := database.DB.Create(&approval).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to submit KYC approval request"})
+		return
+	}
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"message":  "KYC verification submitted for Checker approval",
+		"approval": approval,
+	})
 }
 
 func ListKYCs(c *gin.Context) {

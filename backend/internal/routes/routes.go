@@ -58,15 +58,27 @@ func SetupRoutes(router *gin.Engine) {
 		// so either buyer or seller can view it, and the handler enforces ownership.
 		protected.GET("/escrow/:id", handlers.GetTransaction)
 
-		// Admin Routes
+		// Admin & CSO Operational Routes (Maker)
 		admin := protected.Group("/admin")
-		admin.Use(middleware.RoleMiddleware("ADMIN"))
+		admin.Use(middleware.RoleMiddleware("CSO", "ADMIN", "SUPER_ADMIN"))
 		{
+			admin.GET("/stats", handlers.GetPlatformStats)
 			admin.GET("/kyc", handlers.ListKYCs)
 			admin.POST("/kyc/:id/verify", handlers.VerifyKYC)
 			admin.GET("/disputes", handlers.ListDisputes)
 			admin.GET("/disputes/:id", handlers.GetDispute)
 			admin.POST("/disputes/:id/resolve", handlers.ResolveDispute)
+			admin.GET("/approvals", handlers.ListApprovalRequests)
+		}
+
+		// Super Admin Routes (Checker + CSO Access Management)
+		superAdmin := protected.Group("/super-admin")
+		superAdmin.Use(middleware.RoleMiddleware("SUPER_ADMIN", "ADMIN"))
+		{
+			superAdmin.POST("/approvals/:id/review", handlers.ReviewApprovalRequest)
+			superAdmin.GET("/users", handlers.ListStaffUsers)
+			superAdmin.POST("/csos", handlers.CreateOrGrantCSO)
+			superAdmin.DELETE("/csos/:id", handlers.RevokeCSO)
 		}
 	}
 }

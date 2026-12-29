@@ -7,9 +7,11 @@ import (
 type Role string
 
 const (
-	RoleBuyer  Role = "BUYER"
-	RoleSeller Role = "SELLER"
-	RoleAdmin  Role = "ADMIN"
+	RoleBuyer      Role = "BUYER"
+	RoleSeller     Role = "SELLER"
+	RoleCSO        Role = "CSO"
+	RoleAdmin      Role = "ADMIN"
+	RoleSuperAdmin Role = "SUPER_ADMIN"
 )
 
 type User struct {

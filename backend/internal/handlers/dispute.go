@@ -74,7 +74,7 @@ type ResolveDisputeInput struct {
 }
 
 func ResolveDispute(c *gin.Context) {
-	adminID := c.MustGet("userID").(string)
+	makerID := c.MustGet("userID").(string)
 	disputeID := c.Param("id")
 
 	var input ResolveDisputeInput
@@ -94,124 +94,141 @@ func ResolveDispute(c *gin.Context) {
 		return
 	}
 
+	var existing models.ApprovalRequest
+	if err := database.DB.Where("action_type = ? AND target_id = ? AND status = ?",
+		models.ApprovalActionDisputeResolve, disputeID, models.ApprovalStatusPending).First(&existing).Error; err == nil {
+		c.JSON(http.StatusConflict, gin.H{"error": "A resolution proposal for this dispute is already pending Checker approval"})
+		return
+	}
+
+	var maker models.User
+	database.DB.Select("phone").Where("id = ?", makerID).First(&maker)
+
+	approval := models.ApprovalRequest{
+		ActionType:       models.ApprovalActionDisputeResolve,
+		TargetID:         disputeID,
+		ResolutionAction: string(input.Action),
+		Notes:            input.Notes,
+		MakerID:          makerID,
+		MakerPhone:       maker.Phone,
+		Status:           models.ApprovalStatusPending,
+	}
+
+	if err := database.DB.Create(&approval).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to submit dispute resolution proposal"})
+		return
+	}
+
+	c.JSON(http.StatusAccepted, gin.H{
+		"message":  "Dispute resolution submitted for Checker approval",
+		"approval": approval,
+	})
+}
+
+func ExecuteDisputeResolution(disputeID, adminID string, action models.ResolutionAction, notes string) (int, string, *models.DisputeLog) {
+	var dispute models.DisputeLog
+	if err := database.DB.Where("id = ?", disputeID).First(&dispute).Error; err != nil {
+		return http.StatusNotFound, "Dispute not found", nil
+	}
+
+	if dispute.Status == models.DisputeStatusResolved {
+		return http.StatusBadRequest, "Dispute already resolved", nil
+	}
+
 	var tx models.EscrowTransaction
 	if err := database.DB.Where("id = ?", dispute.TransactionID).First(&tx).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Transaction not found"})
-		return
+		return http.StatusInternalServerError, "Transaction not found", nil
 	}
 
 	dbTx := database.DB.Begin()
 
 	dispute.Status = models.DisputeStatusResolved
-	dispute.ResolutionAction = input.Action
+	dispute.ResolutionAction = action
 	if err := dbTx.Save(&dispute).Error; err != nil {
 		dbTx.Rollback()
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update dispute status"})
-		return
+		return http.StatusInternalServerError, "Failed to update dispute status", nil
 	}
 
-	switch input.Action {
+	switch action {
 	case models.ResolutionReleaseToSupplier:
 		tx.Status = models.StatusReleased
-		
-		// Update Wallet: Move from Pending to Available
+
 		if err := dbTx.Model(&models.Wallet{}).Where("user_id = ?", tx.SellerID).
 			Updates(map[string]interface{}{
 				"pending_balance":   database.DB.Raw("pending_balance - ?", tx.TotalAmount),
 				"available_balance": database.DB.Raw("available_balance + ?", tx.TotalAmount),
 			}).Error; err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update wallet balances"})
-			return
+			return http.StatusInternalServerError, "Failed to update wallet balances", nil
 		}
 
-		// Look up KYC
 		var kyc models.KYCProfile
 		if err := dbTx.Where("user_id = ?", tx.SellerID).First(&kyc).Error; err != nil || kyc.Status != models.KYCStatusVerified {
 			dbTx.Rollback()
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Seller KYC is not verified, cannot remit funds"})
-			return
+			return http.StatusBadRequest, "Seller KYC is not verified, cannot remit funds", nil
 		}
-		
-		err := services.RemitFunds(tx.TotalAmount, tx.Currency, tx.ID, kyc.BankAccountNumber, kyc.BankCode)
-		if err != nil {
+
+		if err := services.RemitFunds(tx.TotalAmount, tx.Currency, tx.ID, kyc.BankAccountNumber, kyc.BankCode); err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Remittance failed", "details": err.Error()})
-			return
+			return http.StatusInternalServerError, "Remittance failed: " + err.Error(), nil
 		}
 
 	case models.ResolutionRefundToBuyer:
 		tx.Status = models.StatusRefunded
-		
-		// Update Wallet: Decrease Pending
+
 		if err := dbTx.Model(&models.Wallet{}).Where("user_id = ?", tx.SellerID).
 			UpdateColumn("pending_balance", database.DB.Raw("pending_balance - ?", tx.TotalAmount)).Error; err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update wallet balances"})
-			return
+			return http.StatusInternalServerError, "Failed to update wallet balances", nil
 		}
 
-		err := services.RefundOrder(tx.TotalAmount, tx.Currency, tx.ID)
-		if err != nil {
+		if err := services.RefundOrder(tx.TotalAmount, tx.Currency, tx.ID); err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Refund failed", "details": err.Error()})
-			return
+			return http.StatusInternalServerError, "Refund failed: " + err.Error(), nil
 		}
 
 	case models.ResolutionSplit:
 		tx.Status = models.StatusSplit
-		
+
 		halfAmount := tx.TotalAmount / 2.0
 
-		// Update Wallet: 50% moves to available, 50% simply removed from pending (refunded)
 		if err := dbTx.Model(&models.Wallet{}).Where("user_id = ?", tx.SellerID).
 			Updates(map[string]interface{}{
 				"pending_balance":   database.DB.Raw("pending_balance - ?", tx.TotalAmount),
 				"available_balance": database.DB.Raw("available_balance + ?", halfAmount),
 			}).Error; err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update wallet balances for split"})
-			return
+			return http.StatusInternalServerError, "Failed to update wallet balances for split", nil
 		}
 
-		// Refund 50% to buyer
-		err := services.RefundOrder(halfAmount, tx.Currency, tx.ID)
-		if err != nil {
+		if err := services.RefundOrder(halfAmount, tx.Currency, tx.ID); err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Partial refund failed", "details": err.Error()})
-			return
+			return http.StatusInternalServerError, "Partial refund failed: " + err.Error(), nil
 		}
 
-		// Remit 50% to seller (requires KYC)
 		var kyc models.KYCProfile
 		if err := dbTx.Where("user_id = ?", tx.SellerID).First(&kyc).Error; err != nil || kyc.Status != models.KYCStatusVerified {
 			dbTx.Rollback()
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Seller KYC is not verified, cannot remit split funds"})
-			return
+			return http.StatusBadRequest, "Seller KYC is not verified, cannot remit split funds", nil
 		}
-		
-		err = services.RemitFunds(halfAmount, tx.Currency, tx.ID, kyc.BankAccountNumber, kyc.BankCode)
-		if err != nil {
+
+		if err := services.RemitFunds(halfAmount, tx.Currency, tx.ID, kyc.BankAccountNumber, kyc.BankCode); err != nil {
 			dbTx.Rollback()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Partial remittance failed", "details": err.Error()})
-			return
+			return http.StatusInternalServerError, "Partial remittance failed: " + err.Error(), nil
 		}
 	default:
 		dbTx.Rollback()
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid resolution action"})
-		return
+		return http.StatusBadRequest, "Invalid resolution action", nil
 	}
 
 	if err := dbTx.Save(&tx).Error; err != nil {
 		dbTx.Rollback()
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update transaction status"})
-		return
+		return http.StatusInternalServerError, "Failed to update transaction status", nil
 	}
 
 	dbTx.Commit()
 
-	// Audit Log
-	services.RecordAudit(tx.ID, adminID, string(input.Action), input.Notes)
+	services.RecordAudit(tx.ID, adminID, string(action), notes)
 
-	c.JSON(http.StatusOK, gin.H{"message": "Dispute resolved successfully", "dispute": dispute})
+	return http.StatusOK, "Dispute resolved successfully", &dispute
 }

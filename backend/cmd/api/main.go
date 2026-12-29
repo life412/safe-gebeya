@@ -33,6 +33,7 @@ func main() {
 		&models.DisputeLog{},
 		&models.AuditLog{},
 		&models.Withdrawal{},
+		&models.ApprovalRequest{},
 	)
 
 	// Seed default admin if configured
@@ -63,6 +64,10 @@ func seedAdmin() {
 
 	var existing models.User
 	if err := database.DB.Where("phone = ?", phone).First(&existing).Error; err == nil {
+		if existing.Role == models.RoleAdmin {
+			existing.Role = models.RoleSuperAdmin
+			database.DB.Save(&existing)
+		}
 		return
 	}
 
@@ -75,7 +80,7 @@ func seedAdmin() {
 	admin := models.User{
 		Phone:           phone,
 		PasswordHash:    string(hashed),
-		Role:            models.RoleAdmin,
+		Role:            models.RoleSuperAdmin,
 		IsPhoneVerified: true,
 	}
 
