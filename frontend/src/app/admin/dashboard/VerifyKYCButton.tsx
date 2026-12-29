@@ -33,7 +33,7 @@ export function VerifyKYCButton({ kycId }: { kycId: string }) {
     <button
       onClick={handleVerify}
       disabled={loading}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#0F1E3A] hover:bg-[#192F57] active:bg-[#0A1428] text-white border border-transparent shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-[#0F1E3A]/30 disabled:opacity-50"
+      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#162742] hover:bg-[#1E3458] active:bg-[#0F1B2E] text-white shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-[#162742]/30 disabled:opacity-50"
     >
       {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
       Approve KYC
