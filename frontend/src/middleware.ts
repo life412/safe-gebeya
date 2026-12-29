@@ -25,7 +25,7 @@ export default auth((req) => {
       return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
     }
 
-    if (pathname.startsWith("/admin") && role !== "ADMIN") {
+    if (pathname.startsWith("/admin") && role !== "ADMIN" && role !== "CSO" && role !== "SUPER_ADMIN") {
       return NextResponse.redirect(new URL("/dashboard", req.nextUrl));
     }
 
@@ -33,7 +33,9 @@ export default auth((req) => {
     if (pathname === "/dashboard") {
       if (role === "BUYER") return NextResponse.redirect(new URL("/buyer/dashboard", req.nextUrl));
       if (role === "SELLER") return NextResponse.redirect(new URL("/seller/dashboard", req.nextUrl));
-      if (role === "ADMIN") return NextResponse.redirect(new URL("/admin/dashboard", req.nextUrl));
+      if (role === "ADMIN" || role === "CSO" || role === "SUPER_ADMIN") {
+        return NextResponse.redirect(new URL("/admin/dashboard", req.nextUrl));
+      }
     }
   }
 

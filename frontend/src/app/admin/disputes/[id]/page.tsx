@@ -24,6 +24,7 @@ export default function DisputeResolutionPage() {
 
   const [loadingPage, setLoadingPage] = useState(true);
   const [adminPhone, setAdminPhone] = useState("");
+  const [userRole, setUserRole] = useState("");
   const [dispute, setDispute] = useState<any>(null);
   const [tx, setTx] = useState<any>(null);
   const [buyerPhone, setBuyerPhone] = useState("");
@@ -48,6 +49,9 @@ export default function DisputeResolutionPage() {
         setSellerPhone(disputeRes.data.seller_phone || "");
         if (profileRes?.data?.user?.phone) {
           setAdminPhone(profileRes.data.user.phone);
+        }
+        if (profileRes?.data?.user?.role) {
+          setUserRole(profileRes.data.user.role);
         }
         if (disputeRes.data.dispute?.status === "RESOLVED") {
           setResolvedStatus(disputeRes.data.dispute.resolution_action);
@@ -99,10 +103,13 @@ export default function DisputeResolutionPage() {
           <div className="w-14 h-14 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-full flex items-center justify-center mx-auto mb-4">
             <CheckCircle2 className="w-7 h-7" />
           </div>
-          <h2 className="text-lg font-semibold text-slate-900 mb-1.5">Dispute Resolved</h2>
+          <h2 className="text-lg font-semibold text-slate-900 mb-1.5">
+            Proposal Submitted for Checker Approval
+          </h2>
           <p className="text-xs text-slate-600 mb-6">
-            Action taken:{" "}
-            <strong className="text-slate-900">{resolvedStatus.replace(/_/g, " ")}</strong>
+            Proposed action:{" "}
+            <strong className="text-slate-900">{resolvedStatus.replace(/_/g, " ")}</strong>. A
+            Super Admin Checker must approve this request in the Maker-Checker Queue before funds move.
           </p>
           <Link
             href="/admin/dashboard"
@@ -265,53 +272,72 @@ export default function DisputeResolutionPage() {
           </div>
         </div>
 
-        {/* Arbitration Decision */}
-        <div className="bg-white border border-slate-200/90 rounded-lg p-5 shadow-2xs space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900 border-b border-slate-100 pb-3">
-            Arbitration Decision
-          </h2>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-700 block">Arbitration Notes</label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Document evidence findings and rationale for the escrow decision..."
-              className="w-full bg-white border border-slate-200 rounded-md p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162742]/20 focus:border-[#162742] transition-all"
-              rows={3}
-            />
-            {error && (
-              <div className="text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2 text-xs flex items-center gap-2">
-                <AlertOctagon className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+        {/* Arbitration Decision (Maker controls for CSO, Oversight notice for Super Admin) */}
+        {userRole === "SUPER_ADMIN" || userRole === "ADMIN" ? (
+          <div className="bg-white border border-slate-200/90 rounded-lg p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Super Admin Checker Mode
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                CSO staff submit resolution proposals here. Approve or reject pending proposals in your Checker Approval Queue.
+              </p>
+            </div>
+            <Link
+              href="/admin/dashboard"
+              className="inline-flex items-center justify-center bg-[#162742] hover:bg-[#1E3458] text-white text-xs font-semibold px-4 py-2 rounded-md transition-colors shrink-0"
+            >
+              Go to Checker Queue
+            </Link>
           </div>
+        ) : (
+          <div className="bg-white border border-slate-200/90 rounded-lg p-5 shadow-2xs space-y-4">
+            <h2 className="text-sm font-semibold text-slate-900 border-b border-slate-100 pb-3">
+              Arbitration Decision
+            </h2>
 
-          <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
-            <button
-              onClick={() => handleResolve("REFUND_TO_BUYER")}
-              disabled={loading || !notes}
-              className="bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-rose-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Refund Buyer
-            </button>
-            <button
-              onClick={() => handleResolve("SPLIT_RESOLUTION")}
-              disabled={loading || !notes}
-              className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400/30 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Split (50/50)
-            </button>
-            <button
-              onClick={() => handleResolve("RELEASE_TO_SUPPLIER")}
-              disabled={loading || !notes}
-              className="bg-[#047857] hover:bg-[#065F46] text-white text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              Release to Seller
-            </button>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-700 block">Arbitration Notes</label>
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Document evidence findings and rationale for the escrow decision..."
+                className="w-full bg-white border border-slate-200 rounded-md p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162742]/20 focus:border-[#162742] transition-all"
+                rows={3}
+              />
+              {error && (
+                <div className="text-rose-700 bg-rose-50 border border-rose-200 rounded-md px-3 py-2 text-xs flex items-center gap-2">
+                  <AlertOctagon className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                onClick={() => handleResolve("REFUND_TO_BUYER")}
+                disabled={loading || !notes}
+                className="bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-rose-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Refund Buyer
+              </button>
+              <button
+                onClick={() => handleResolve("SPLIT_RESOLUTION")}
+                disabled={loading || !notes}
+                className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400/30 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Split (50/50)
+              </button>
+              <button
+                onClick={() => handleResolve("RELEASE_TO_SUPPLIER")}
+                disabled={loading || !notes}
+                className="bg-[#047857] hover:bg-[#065F46] text-white text-xs font-semibold px-4 py-2 rounded-md shadow-2xs transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600/30 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Release to Seller
+              </button>
+            </div>
           </div>
-        </div>
+        )}
       </main>
     </div>
   );
